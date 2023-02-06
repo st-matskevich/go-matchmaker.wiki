@@ -59,7 +59,7 @@
 				
 				<option value="file1">github.com/st-matskevich/go-matchmaker/maker/processor/mocks.go (87.5%)</option>
 				
-				<option value="file2">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (82.1%)</option>
+				<option value="file2">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (82.3%)</option>
 				
 				</select>
 			</div>
@@ -528,7 +528,10 @@ func (processor *Processor) createNewContainer(ctx context.Context, requestID st
         //looks like OS is much better in ports management, so to limit available ports using
         ///proc/sys/net/ipv4/ip_local_port_range
         hostConfig := container.HostConfig{}
-        hostConfig.PublishAllPorts = true
+        portBindings := []nat.PortBinding{{HostIP: "0.0.0.0", HostPort: "0"}}
+        hostConfig.PortBindings = make(nat.PortMap)
+        hostConfig.PortBindings[processor.ImageExposedPort] = portBindings
+
         hostConfig.NetworkMode = container.NetworkMode(processor.DockerNetwork)
 
         log.Println("Creating continer")
