@@ -1,0 +1,638 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>controller: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/st-matskevich/go-matchmaker/api/controller/controller.go (77.2%)</option>
+				
+				<option value="file1">github.com/st-matskevich/go-matchmaker/maker/processor/mocks.go (87.5%)</option>
+				
+				<option value="file2">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (82.3%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">no coverage</span>
+				<span class="cov1">low coverage</span>
+				<span class="cov2">*</span>
+				<span class="cov3">*</span>
+				<span class="cov4">*</span>
+				<span class="cov5">*</span>
+				<span class="cov6">*</span>
+				<span class="cov7">*</span>
+				<span class="cov8">*</span>
+				<span class="cov9">*</span>
+				<span class="cov10">high coverage</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package controller
+
+import (
+        "context"
+        "encoding/json"
+        "log"
+        "net/http"
+
+        "github.com/gofiber/fiber/v2"
+        "github.com/redis/go-redis/v9"
+        "github.com/st-matskevich/go-matchmaker/api/auth"
+        "github.com/st-matskevich/go-matchmaker/common"
+        "github.com/st-matskevich/go-matchmaker/common/interfaces"
+)
+
+type Controller struct {
+        RedisClient interfaces.RedisClient
+        HttpClient  interfaces.HTTPClient
+
+        ImageControlPort string
+}
+
+func (controller *Controller) HandleCreateRequest(c *fiber.Ctx) error <span class="cov10" title="8">{
+        ctx := context.Background()
+        clientID := c.Locals(auth.CLIENT_ID_CTX_KEY).(string)
+        if clientID == "" </span><span class="cov1" title="1">{
+                log.Println("Got empty client ID")
+                return c.SendStatus(fiber.StatusInternalServerError)
+        }</span>
+
+        <span class="cov9" title="7">ok, request, err := controller.getClientRequest(ctx, clientID)
+        if err != nil </span><span class="cov0" title="0">{
+                log.Printf("GetClientRequest error: %v", err)
+                return c.SendStatus(fiber.StatusInternalServerError)
+        }</span>
+        <span class="cov9" title="7">log.Printf("Got request from client %v", clientID)
+
+        createNewRequest := false
+        if !ok || request.Status == common.FAILED </span><span class="cov4" title="2">{
+                log.Printf("Client %v last request is failed or nil", clientID)
+                createNewRequest = true
+        }</span> else<span class="cov7" title="5"> if request.Status == common.CREATED || request.Status == common.IN_PROGRESS || request.Status == common.OCCUPIED </span><span class="cov5" title="3">{
+                log.Printf("Client %v request is in progress", clientID)
+                createNewRequest = false
+        }</span> else<span class="cov4" title="2"> if request.Status == common.DONE </span><span class="cov4" title="2">{
+                pending, err := controller.getReservationStatus(request)
+                if err != nil </span><span class="cov0" title="0">{
+                        //don't return, maybe just found closed container, create new request
+                        log.Printf("Reservation verify error: %v", err)
+                }</span>
+
+                <span class="cov4" title="2">if err == nil &amp;&amp; pending </span><span class="cov1" title="1">{
+                        log.Printf("Client %v reservation is OK, sending server address", clientID)
+                        //set back done status for future calls
+                        err = controller.updateRequest(ctx, request)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return c.SendStatus(fiber.StatusInternalServerError)
+                        }</span>
+                        <span class="cov1" title="1">return c.Status(fiber.StatusOK).SendString(request.Server)</span>
+                } else<span class="cov1" title="1"> {
+                        log.Printf("Client %v reservation is not pending", clientID)
+                        createNewRequest = true
+                }</span>
+        } else<span class="cov0" title="0"> {
+                log.Println("Found not implemented status")
+                return c.SendStatus(fiber.StatusInternalServerError)
+        }</span>
+
+        <span class="cov8" title="6">if createNewRequest </span><span class="cov5" title="3">{
+                err = controller.createRequest(ctx, clientID)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Printf("CreateRequest error: %v", err)
+                        return c.SendStatus(fiber.StatusInternalServerError)
+                }</span>
+                <span class="cov5" title="3">log.Printf("Created new request for client %v", clientID)</span>
+        }
+
+        <span class="cov8" title="6">return c.SendStatus(fiber.StatusAccepted)</span>
+}
+
+func (controller *Controller) getClientRequest(ctx context.Context, clientID string) (bool, common.RequestBody, error) <span class="cov9" title="7">{
+        setArgs := redis.SetArgs{Get: true}
+        result := common.RequestBody{ID: clientID, Status: common.OCCUPIED}
+        bytes, err := json.Marshal(result)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, result, err
+        }</span>
+
+        //get request body and set as OCCUPIED
+        <span class="cov9" title="7">requestJSON, err := controller.RedisClient.SetArgs(ctx, clientID, bytes, setArgs).Result()
+        if err == redis.Nil </span><span class="cov1" title="1">{
+                return false, result, nil
+        }</span> else<span class="cov8" title="6"> if err != nil </span><span class="cov0" title="0">{
+                return false, result, err
+        }</span>
+
+        <span class="cov8" title="6">err = json.Unmarshal([]byte(requestJSON), &amp;result)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, result, err
+        }</span>
+
+        <span class="cov8" title="6">return true, result, nil</span>
+}
+
+func (controller *Controller) updateRequest(ctx context.Context, request common.RequestBody) error <span class="cov1" title="1">{
+        bytes, err := json.Marshal(request)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov1" title="1">err = controller.RedisClient.Set(ctx, request.ID, string(bytes), 0).Err()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov1" title="1">return nil</span>
+}
+
+func (controller *Controller) getReservationStatus(request common.RequestBody) (bool, error) <span class="cov4" title="2">{
+        containerURL := "http://" + request.Container + ":" + controller.ImageControlPort
+        containerURL += "/reservation/" + request.ID
+
+        req, err := http.NewRequest("GET", containerURL, nil)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        <span class="cov4" title="2">resp, err := controller.HttpClient.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        <span class="cov4" title="2">return resp.StatusCode == 200, nil</span>
+}
+
+func (controller *Controller) createRequest(ctx context.Context, clientID string) error <span class="cov5" title="3">{
+        body := common.RequestBody{ID: clientID, Status: common.CREATED}
+        bytes, err := json.Marshal(body)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov5" title="3">err = controller.RedisClient.Set(ctx, clientID, string(bytes), 0).Err()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov5" title="3">err = controller.RedisClient.LPush(ctx, common.REDIS_QUEUE_LIST_KEY, string(bytes)).Err()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov5" title="3">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package processor
+
+import (
+        "context"
+        "io"
+
+        "github.com/docker/docker/api/types"
+        "github.com/docker/docker/api/types/container"
+        "github.com/docker/docker/api/types/network"
+        specs "github.com/opencontainers/image-spec/specs-go/v1"
+        "github.com/stretchr/testify/mock"
+)
+
+type DockerClientMock struct {
+        mock.Mock
+}
+
+func (mocked *DockerClientMock) ContainerList(ctx context.Context, options types.ContainerListOptions) ([]types.Container, error) <span class="cov10" title="9">{
+        args := mocked.Called(ctx, options)
+        if len(args) &gt; 2 &amp;&amp; args.String(2) != "" </span><span class="cov1" title="1">{
+                panic(args.String(2))</span>
+        }
+
+        <span class="cov9" title="8">return args.Get(0).([]types.Container), args.Error(1)</span>
+}
+
+func (mocked *DockerClientMock) ContainerInspect(ctx context.Context, containerID string) (types.ContainerJSON, error) <span class="cov6" title="4">{
+        args := mocked.Called(ctx, containerID)
+        return args.Get(0).(types.ContainerJSON), args.Error(1)
+}</span>
+
+func (mocked *DockerClientMock) ImagePull(ctx context.Context, refStr string, options types.ImagePullOptions) (io.ReadCloser, error) <span class="cov3" title="2">{
+        args := mocked.Called(ctx, refStr, options)
+        return args.Get(0).(io.ReadCloser), args.Error(1)
+}</span>
+
+func (mocked *DockerClientMock) ContainerCreate(ctx context.Context, config *container.Config, hostConfig *container.HostConfig, networkingConfig *network.NetworkingConfig, platform *specs.Platform, containerName string) (container.ContainerCreateCreatedBody, error) <span class="cov3" title="2">{
+        args := mocked.Called(ctx, config, hostConfig, networkingConfig, platform, containerName)
+        return args.Get(0).(container.ContainerCreateCreatedBody), args.Error(1)
+}</span>
+
+func (mocked *DockerClientMock) ContainerStart(ctx context.Context, containerID string, options types.ContainerStartOptions) error <span class="cov5" title="3">{
+        args := mocked.Called(ctx, containerID, options)
+        return args.Error(0)
+}</span>
+
+type ReadCloserMock struct {
+        mock.Mock
+}
+
+func (mocked *ReadCloserMock) Close() error <span class="cov3" title="2">{
+        args := mocked.Called()
+        return args.Error(0)
+}</span>
+
+func (mocked *ReadCloserMock) Read(p []byte) (n int, err error) <span class="cov0" title="0">{
+        args := mocked.Called(p)
+        return args.Int(0), args.Error(1)
+}</span>
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package processor
+
+import (
+        "context"
+        "encoding/base64"
+        "encoding/json"
+        "errors"
+        "log"
+        "net/http"
+        "sync"
+        "time"
+
+        "github.com/docker/docker/api/types"
+        "github.com/docker/docker/api/types/container"
+        "github.com/docker/docker/api/types/filters"
+        "github.com/docker/go-connections/nat"
+        "github.com/st-matskevich/go-matchmaker/common"
+        "github.com/st-matskevich/go-matchmaker/common/interfaces"
+)
+
+type Processor struct {
+        RedisClient  interfaces.RedisClient
+        DockerClient DockerClient
+        HttpClient   interfaces.HTTPClient
+        creatorMutex sync.Mutex
+
+        Hostname         string
+        ImageName        string
+        DockerNetwork    string
+        ImageControlPort string
+        ImageExposedPort nat.Port
+
+        ImageRegistryUsername string
+        ImageRegisrtyPassword string
+
+        LookupCooldownMillisecond int
+}
+
+type ContainerInfo struct {
+        Hostname    string
+        ExposedPort string
+}
+
+func (processor *Processor) fillRequestWithContainerInfo(request *common.RequestBody, info *ContainerInfo) <span class="cov6" title="4">{
+        request.Container = info.Hostname
+        request.Server = processor.Hostname + info.ExposedPort
+}</span>
+
+func (processor *Processor) writeRequest(ctx context.Context, req *common.RequestBody) error <span class="cov10" title="12">{
+        bytes, err := json.Marshal(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov10" title="12">err = processor.RedisClient.Set(ctx, req.ID, string(bytes), 0).Err()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov10" title="12">return nil</span>
+}
+
+func (processor *Processor) ProcessMessage(message string) (rerr error) <span class="cov7" title="6">{
+        var request common.RequestBody
+        ctx := context.Background()
+        err := json.Unmarshal([]byte(message), &amp;request)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov7" title="6">defer func() </span><span class="cov7" title="6">{
+                perr := recover()
+                if perr != nil || rerr != nil </span><span class="cov3" title="2">{
+                        if rerr == nil </span><span class="cov1" title="1">{
+                                rerr = common.HandlePanic(perr)
+                        }</span>
+                        <span class="cov3" title="2">request.Status = common.FAILED
+                        processor.writeRequest(ctx, &amp;request)</span>
+                }
+        }()
+
+        <span class="cov7" title="6">log.Printf("Got request: %v", request)
+
+        request.Status = common.IN_PROGRESS
+        err = processor.writeRequest(ctx, &amp;request)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov7" title="6">log.Printf("Set request %v status to IN_PROGRESS", request.ID)
+
+        for </span><span class="cov7" title="6">{
+                containerInfo, err := processor.findRunningContainer(ctx, request.ID)
+                if err != nil </span><span class="cov1" title="1">{
+                        return err
+                }</span>
+
+                <span class="cov6" title="4">if containerInfo.ExposedPort != "" </span><span class="cov1" title="1">{
+                        processor.fillRequestWithContainerInfo(&amp;request, &amp;containerInfo)
+                        break</span>
+                }
+
+                <span class="cov4" title="3">if processor.creatorMutex.TryLock() </span><span class="cov4" title="3">{
+                        defer processor.creatorMutex.Unlock()
+                        containerInfo, err = processor.startNewContainer(ctx, request.ID)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+
+                        <span class="cov4" title="3">if containerInfo.ExposedPort == "" </span><span class="cov0" title="0">{
+                                return errors.New("StartNewContainer didn't return port")
+                        }</span>
+
+                        <span class="cov4" title="3">processor.fillRequestWithContainerInfo(&amp;request, &amp;containerInfo)
+                        break</span>
+                }
+
+                <span class="cov0" title="0">time.Sleep(time.Duration(processor.LookupCooldownMillisecond) * time.Millisecond)</span>
+        }
+
+        <span class="cov6" title="4">log.Printf("Finished request: %v", request.ID)
+
+        request.Status = common.DONE
+        err = processor.writeRequest(ctx, &amp;request)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov6" title="4">log.Printf("Set request %v status to DONE", request.ID)
+
+        return nil</span>
+}
+
+func (processor *Processor) findRunningContainer(ctx context.Context, requestID string) (ContainerInfo, error) <span class="cov7" title="6">{
+        result := ContainerInfo{}
+
+        log.Printf("Looking for available containers")
+
+        args := filters.NewArgs(filters.KeyValuePair{Key: "ancestor", Value: processor.ImageName}, filters.KeyValuePair{Key: "status", Value: "running"})
+        containers, err := processor.DockerClient.ContainerList(ctx, types.ContainerListOptions{Filters: args})
+        if err != nil </span><span class="cov1" title="1">{
+                return result, err
+        }</span>
+
+        <span class="cov6" title="4">for _, container := range containers </span><span class="cov1" title="1">{
+                containerInfo, err := processor.DockerClient.ContainerInspect(ctx, container.ID)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Printf("Failed ContainerInspect on container %v: %v", container.ID, err)
+                        continue</span>
+                }
+
+                <span class="cov1" title="1">reserved, err := processor.reserveContainer(containerInfo.Config.Hostname, requestID)
+                if err != nil </span><span class="cov0" title="0">{
+                        log.Printf("Failed reserve request on container %v: %v", container.ID, err)
+                        continue</span>
+                }
+
+                <span class="cov1" title="1">if reserved </span><span class="cov1" title="1">{
+                        log.Printf("Found available container %v", container.ID)
+                        port, err := processor.getContainerExposedPort(&amp;containerInfo)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Printf("Failed exposed port parse on container %v: %v", container.ID, err)
+                                continue</span>
+                        }
+
+                        <span class="cov1" title="1">result.Hostname = containerInfo.Config.Hostname
+                        result.ExposedPort = port
+                        return result, nil</span>
+                }
+        }
+
+        <span class="cov4" title="3">log.Printf("No available containers found")
+
+        return result, nil</span>
+}
+
+func (processor *Processor) startNewContainer(ctx context.Context, requestID string) (ContainerInfo, error) <span class="cov4" title="3">{
+        result := ContainerInfo{}
+
+        log.Printf("Looking for exited containers")
+
+        args := filters.NewArgs(filters.KeyValuePair{Key: "ancestor", Value: processor.ImageName}, filters.KeyValuePair{Key: "status", Value: "exited"})
+        containers, err := processor.DockerClient.ContainerList(ctx, types.ContainerListOptions{Filters: args})
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+
+        <span class="cov4" title="3">if len(containers) &gt; 0 </span><span class="cov1" title="1">{
+                container := containers[0]
+                log.Printf("Found exited container %v", container.ID)
+                return processor.startContainer(ctx, requestID, container.ID)
+        }</span>
+
+        <span class="cov3" title="2">log.Printf("No exited containers available, starting new one")
+
+        return processor.createNewContainer(ctx, requestID)</span>
+}
+
+func (processor *Processor) createNewContainer(ctx context.Context, requestID string) (ContainerInfo, error) <span class="cov3" title="2">{
+        result := ContainerInfo{}
+        pullOptions := types.ImagePullOptions{}
+        if processor.ImageRegistryUsername != "" </span><span class="cov1" title="1">{
+                authConfig := types.AuthConfig{
+                        Username: processor.ImageRegistryUsername,
+                        Password: processor.ImageRegisrtyPassword,
+                }
+
+                encodedJSON, err := json.Marshal(authConfig)
+                if err != nil </span><span class="cov0" title="0">{
+                        return result, err
+                }</span>
+
+                <span class="cov1" title="1">pullOptions.RegistryAuth = base64.URLEncoding.EncodeToString(encodedJSON)</span>
+        }
+
+        <span class="cov3" title="2">log.Printf("Pulling image %v", processor.ImageName)
+        out, err := processor.DockerClient.ImagePull(ctx, processor.ImageName, pullOptions)
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+        <span class="cov3" title="2">defer out.Close()
+        log.Println("Image pulled")
+
+        //using limited port range for container port mapping would be much more correct, but:
+        //1) scanning even 1k ports takes much more time then -P(ublish)
+        //2) docker can fail binding if any(!) of ports in range is already binded
+        //looks like OS is much better in ports management, so to limit available ports using
+        ///proc/sys/net/ipv4/ip_local_port_range
+        hostConfig := container.HostConfig{}
+        portBindings := []nat.PortBinding{{HostIP: "0.0.0.0", HostPort: "0"}}
+        hostConfig.PortBindings = make(nat.PortMap)
+        hostConfig.PortBindings[processor.ImageExposedPort] = portBindings
+
+        hostConfig.NetworkMode = container.NetworkMode(processor.DockerNetwork)
+
+        log.Println("Creating continer")
+        resp, err := processor.DockerClient.ContainerCreate(ctx, &amp;container.Config{Image: processor.ImageName}, &amp;hostConfig, nil, nil, "")
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+        <span class="cov3" title="2">log.Printf("Created container %v", resp.ID)
+
+        return processor.startContainer(ctx, requestID, resp.ID)</span>
+}
+
+func (processor *Processor) startContainer(ctx context.Context, requestID string, containerID string) (ContainerInfo, error) <span class="cov4" title="3">{
+        result := ContainerInfo{}
+
+        log.Println("Starting container")
+        err := processor.DockerClient.ContainerStart(ctx, containerID, types.ContainerStartOptions{})
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+
+        <span class="cov4" title="3">containerInfo, err := processor.DockerClient.ContainerInspect(ctx, containerID)
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+
+        <span class="cov4" title="3">hostPort, err := processor.getContainerExposedPort(&amp;containerInfo)
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+
+        <span class="cov4" title="3">log.Printf("Container started on port %v", hostPort)
+
+        reserved, err := processor.reserveContainer(containerInfo.Config.Hostname, requestID)
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+
+        <span class="cov4" title="3">if !reserved </span><span class="cov0" title="0">{
+                return result, errors.New("container failed to reserve a slot")
+        }</span>
+
+        <span class="cov4" title="3">result.Hostname = containerInfo.Config.Hostname
+        result.ExposedPort = hostPort
+        return result, nil</span>
+}
+
+func (processor *Processor) getContainerExposedPort(containerInfo *types.ContainerJSON) (string, error) <span class="cov6" title="4">{
+        binding := containerInfo.NetworkSettings.Ports[processor.ImageExposedPort]
+        if len(binding) == 0 </span><span class="cov0" title="0">{
+                return "", errors.New("no binding found for specified IMAGE_EXPOSE_PORT")
+        }</span>
+
+        <span class="cov6" title="4">return binding[0].HostPort, nil</span>
+}
+
+func (processor *Processor) reserveContainer(hostname string, requestID string) (bool, error) <span class="cov6" title="4">{
+        containerURL := "http://" + hostname + ":" + processor.ImageControlPort
+        containerURL += "/reservation/" + requestID
+
+        req, err := http.NewRequest("POST", containerURL, nil)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        <span class="cov6" title="4">resp, err := processor.HttpClient.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return false, err
+        }</span>
+
+        <span class="cov6" title="4">return resp.StatusCode == 200, nil</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
