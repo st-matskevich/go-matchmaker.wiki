@@ -55,11 +55,11 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/st-matskevich/go-matchmaker/api/controller/controller.go (77.2%)</option>
+				<option value="file0">github.com/st-matskevich/go-matchmaker/api/controller/controller.go (77.8%)</option>
 				
 				<option value="file1">github.com/st-matskevich/go-matchmaker/maker/processor/mocks.go (100.0%)</option>
 				
-				<option value="file2">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (81.6%)</option>
+				<option value="file2">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (79.9%)</option>
 				
 				</select>
 			</div>
@@ -89,6 +89,7 @@ import (
         "encoding/json"
         "log"
         "net/http"
+        "strings"
 
         "github.com/gofiber/fiber/v2"
         "github.com/redis/go-redis/v9"
@@ -140,7 +141,11 @@ func (controller *Controller) HandleCreateRequest(c *fiber.Ctx) error <span clas
                         if err != nil </span><span class="cov0" title="0">{
                                 return c.SendStatus(fiber.StatusInternalServerError)
                         }</span>
-                        <span class="cov1" title="1">return c.Status(fiber.StatusOK).SendString(request.Server)</span>
+
+                        //hostname can contain port, remove last :.* part
+                        <span class="cov1" title="1">parts := strings.Split(c.Hostname(), ":")
+                        hostname := strings.Join(parts[:len(parts)-1], ":") + ":" + request.ServerPort
+                        return c.Status(fiber.StatusOK).SendString(hostname)</span>
                 } else<span class="cov1" title="1"> {
                         log.Printf("Client %v reservation is not pending", clientID)
                         createNewRequest = true
@@ -327,7 +332,6 @@ type Processor struct {
         HttpClient   interfaces.HTTPClient
         creatorMutex sync.Mutex
 
-        Hostname         string
         ImageName        string
         DockerNetwork    string
         ImageControlPort string
@@ -337,6 +341,9 @@ type Processor struct {
         ImageRegisrtyPassword string
 
         LookupCooldownMillisecond int
+
+        ReservationRetries  int
+        ReservationCooldown int
 }
 
 type ContainerInfo struct {
@@ -346,7 +353,7 @@ type ContainerInfo struct {
 
 func (processor *Processor) fillRequestWithContainerInfo(request *common.RequestBody, info *ContainerInfo) <span class="cov6" title="4">{
         request.Container = info.Hostname
-        request.Server = processor.Hostname + info.ExposedPort
+        request.ServerPort = info.ExposedPort
 }</span>
 
 func (processor *Processor) writeRequest(ctx context.Context, req *common.RequestBody) error <span class="cov10" title="12">{
@@ -452,7 +459,7 @@ func (processor *Processor) findRunningContainer(ctx context.Context, requestID 
                         continue</span>
                 }
 
-                <span class="cov1" title="1">reserved, err := processor.reserveContainer(containerInfo.Config.Hostname, requestID)
+                <span class="cov1" title="1">reserved, err := processor.reserveContainer(containerInfo.Config.Hostname, requestID, false)
                 if err != nil </span><span class="cov0" title="0">{
                         log.Printf("Failed reserve request on container %v: %v", container.ID, err)
                         continue</span>
@@ -577,7 +584,7 @@ func (processor *Processor) startContainer(ctx context.Context, requestID string
 
         <span class="cov4" title="3">log.Printf("Container started on port %v", hostPort)
 
-        reserved, err := processor.reserveContainer(containerInfo.Config.Hostname, requestID)
+        reserved, err := processor.reserveContainer(containerInfo.Config.Hostname, requestID, true)
         if err != nil </span><span class="cov0" title="0">{
                 return result, err
         }</span>
@@ -600,21 +607,32 @@ func (processor *Processor) getContainerExposedPort(containerInfo *types.Contain
         <span class="cov6" title="4">return binding[0].HostPort, nil</span>
 }
 
-func (processor *Processor) reserveContainer(hostname string, requestID string) (bool, error) <span class="cov6" title="4">{
+func (processor *Processor) reserveContainer(hostname string, requestID string, retry bool) (bool, error) <span class="cov6" title="4">{
         containerURL := "http://" + hostname + ":" + processor.ImageControlPort
         containerURL += "/reservation/" + requestID
 
-        req, err := http.NewRequest("POST", containerURL, nil)
-        if err != nil </span><span class="cov0" title="0">{
-                return false, err
-        }</span>
+        var err error
+        retriesCounter := 0
+        for </span><span class="cov6" title="4">{
+                req, err := http.NewRequest("POST", containerURL, nil)
+                if err != nil </span><span class="cov0" title="0">{
+                        return false, err
+                }</span>
 
-        <span class="cov6" title="4">resp, err := processor.HttpClient.Do(req)
-        if err != nil </span><span class="cov0" title="0">{
-                return false, err
-        }</span>
+                <span class="cov6" title="4">resp, err := processor.HttpClient.Do(req)
+                if err == nil </span><span class="cov6" title="4">{
+                        return resp.StatusCode == 200, nil
+                }</span>
 
-        <span class="cov6" title="4">return resp.StatusCode == 200, nil</span>
+                <span class="cov0" title="0">retriesCounter++
+                if !retry || retriesCounter &gt;= processor.ReservationRetries </span><span class="cov0" title="0">{
+                        break</span>
+                }
+
+                <span class="cov0" title="0">time.Sleep(time.Duration(processor.ReservationCooldown) * time.Millisecond)</span>
+        }
+
+        <span class="cov0" title="0">return false, err</span>
 }
 </pre>
 		
