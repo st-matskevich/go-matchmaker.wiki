@@ -57,9 +57,9 @@
 				
 				<option value="file0">github.com/st-matskevich/go-matchmaker/api/controller/controller.go (77.2%)</option>
 				
-				<option value="file1">github.com/st-matskevich/go-matchmaker/maker/processor/mocks.go (87.5%)</option>
+				<option value="file1">github.com/st-matskevich/go-matchmaker/maker/processor/mocks.go (100.0%)</option>
 				
-				<option value="file2">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (82.3%)</option>
+				<option value="file2">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (81.6%)</option>
 				
 				</select>
 			</div>
@@ -293,7 +293,7 @@ func (mocked *ReadCloserMock) Close() error <span class="cov3" title="2">{
         return args.Error(0)
 }</span>
 
-func (mocked *ReadCloserMock) Read(p []byte) (n int, err error) <span class="cov0" title="0">{
+func (mocked *ReadCloserMock) Read(p []byte) (n int, err error) <span class="cov3" title="2">{
         args := mocked.Called(p)
         return args.Int(0), args.Error(1)
 }</span>
@@ -306,8 +306,10 @@ import (
         "encoding/base64"
         "encoding/json"
         "errors"
+        "io"
         "log"
         "net/http"
+        "os"
         "sync"
         "time"
 
@@ -519,8 +521,18 @@ func (processor *Processor) createNewContainer(ctx context.Context, requestID st
         if err != nil </span><span class="cov0" title="0">{
                 return result, err
         }</span>
-        <span class="cov3" title="2">defer out.Close()
-        log.Println("Image pulled")
+
+        <span class="cov3" title="2">_, err = io.Copy(os.Stdout, out)
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+
+        <span class="cov3" title="2">err = out.Close()
+        if err != nil </span><span class="cov0" title="0">{
+                return result, err
+        }</span>
+
+        <span class="cov3" title="2">log.Println("Image pulled")
 
         //using limited port range for container port mapping would be much more correct, but:
         //1) scanning even 1k ports takes much more time then -P(ublish)
