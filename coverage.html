@@ -55,9 +55,9 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/st-matskevich/go-matchmaker/api/controller/controller.go (77.8%)</option>
+				<option value="file0">github.com/st-matskevich/go-matchmaker/api/controller/controller.go (78.9%)</option>
 				
-				<option value="file1">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (77.3%)</option>
+				<option value="file1">github.com/st-matskevich/go-matchmaker/maker/processor/processor.go (67.7%)</option>
 				
 				</select>
 			</div>
@@ -83,35 +83,33 @@
 		<pre class="file" id="file0" style="display: none">package controller
 
 import (
-        "context"
-        "encoding/json"
         "log"
         "net/http"
         "strings"
 
         "github.com/gofiber/fiber/v2"
-        "github.com/redis/go-redis/v9"
         "github.com/st-matskevich/go-matchmaker/api/auth"
         "github.com/st-matskevich/go-matchmaker/common"
-        "github.com/st-matskevich/go-matchmaker/common/interfaces"
+        "github.com/st-matskevich/go-matchmaker/common/data"
+        "github.com/st-matskevich/go-matchmaker/common/web"
 )
 
 type Controller struct {
-        RedisClient interfaces.RedisClient
-        HttpClient  interfaces.HTTPClient
+        DataProvider data.DataProvider
+        HttpClient   web.HTTPClient
 
         ImageControlPort string
 }
 
 func (controller *Controller) HandleCreateRequest(c *fiber.Ctx) error <span class="cov10" title="8">{
-        ctx := context.Background()
         clientID := c.Locals(auth.CLIENT_ID_CTX_KEY).(string)
         if clientID == "" </span><span class="cov1" title="1">{
                 log.Println("Got empty client ID")
                 return c.SendStatus(fiber.StatusInternalServerError)
         }</span>
 
-        <span class="cov9" title="7">ok, request, err := controller.getClientRequest(ctx, clientID)
+        <span class="cov9" title="7">locker := common.RequestBody{ID: clientID, Status: common.OCCUPIED}
+        request, err := controller.DataProvider.Set(locker)
         if err != nil </span><span class="cov0" title="0">{
                 log.Printf("GetClientRequest error: %v", err)
                 return c.SendStatus(fiber.StatusInternalServerError)
@@ -119,14 +117,14 @@ func (controller *Controller) HandleCreateRequest(c *fiber.Ctx) error <span clas
         <span class="cov9" title="7">log.Printf("Got request from client %v", clientID)
 
         createNewRequest := false
-        if !ok || request.Status == common.FAILED </span><span class="cov4" title="2">{
+        if request == nil || request.Status == common.FAILED </span><span class="cov4" title="2">{
                 log.Printf("Client %v last request is failed or nil", clientID)
                 createNewRequest = true
         }</span> else<span class="cov7" title="5"> if request.Status == common.CREATED || request.Status == common.IN_PROGRESS || request.Status == common.OCCUPIED </span><span class="cov5" title="3">{
                 log.Printf("Client %v request is in progress", clientID)
                 createNewRequest = false
         }</span> else<span class="cov4" title="2"> if request.Status == common.DONE </span><span class="cov4" title="2">{
-                pending, err := controller.getReservationStatus(request)
+                pending, err := controller.getReservationStatus(*request)
                 if err != nil </span><span class="cov0" title="0">{
                         //don't return, maybe just found closed container, create new request
                         log.Printf("Reservation verify error: %v", err)
@@ -135,7 +133,7 @@ func (controller *Controller) HandleCreateRequest(c *fiber.Ctx) error <span clas
                 <span class="cov4" title="2">if err == nil &amp;&amp; pending </span><span class="cov1" title="1">{
                         log.Printf("Client %v reservation is OK, sending server address", clientID)
                         //set back done status for future calls
-                        err = controller.updateRequest(ctx, request)
+                        _, err = controller.DataProvider.Set(*request)
                         if err != nil </span><span class="cov0" title="0">{
                                 return c.SendStatus(fiber.StatusInternalServerError)
                         }</span>
@@ -154,7 +152,7 @@ func (controller *Controller) HandleCreateRequest(c *fiber.Ctx) error <span clas
         }</span>
 
         <span class="cov8" title="6">if createNewRequest </span><span class="cov5" title="3">{
-                err = controller.createRequest(ctx, clientID)
+                err = controller.createRequest(clientID)
                 if err != nil </span><span class="cov0" title="0">{
                         log.Printf("CreateRequest error: %v", err)
                         return c.SendStatus(fiber.StatusInternalServerError)
@@ -163,44 +161,6 @@ func (controller *Controller) HandleCreateRequest(c *fiber.Ctx) error <span clas
         }
 
         <span class="cov8" title="6">return c.SendStatus(fiber.StatusAccepted)</span>
-}
-
-func (controller *Controller) getClientRequest(ctx context.Context, clientID string) (bool, common.RequestBody, error) <span class="cov9" title="7">{
-        setArgs := redis.SetArgs{Get: true}
-        result := common.RequestBody{ID: clientID, Status: common.OCCUPIED}
-        bytes, err := json.Marshal(result)
-        if err != nil </span><span class="cov0" title="0">{
-                return false, result, err
-        }</span>
-
-        //get request body and set as OCCUPIED
-        <span class="cov9" title="7">requestJSON, err := controller.RedisClient.SetArgs(ctx, clientID, bytes, setArgs).Result()
-        if err == redis.Nil </span><span class="cov1" title="1">{
-                return false, result, nil
-        }</span> else<span class="cov8" title="6"> if err != nil </span><span class="cov0" title="0">{
-                return false, result, err
-        }</span>
-
-        <span class="cov8" title="6">err = json.Unmarshal([]byte(requestJSON), &amp;result)
-        if err != nil </span><span class="cov0" title="0">{
-                return false, result, err
-        }</span>
-
-        <span class="cov8" title="6">return true, result, nil</span>
-}
-
-func (controller *Controller) updateRequest(ctx context.Context, request common.RequestBody) error <span class="cov1" title="1">{
-        bytes, err := json.Marshal(request)
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-
-        <span class="cov1" title="1">err = controller.RedisClient.Set(ctx, request.ID, string(bytes), 0).Err()
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-
-        <span class="cov1" title="1">return nil</span>
 }
 
 func (controller *Controller) getReservationStatus(request common.RequestBody) (bool, error) <span class="cov4" title="2">{
@@ -220,19 +180,14 @@ func (controller *Controller) getReservationStatus(request common.RequestBody) (
         <span class="cov4" title="2">return resp.StatusCode == 200, nil</span>
 }
 
-func (controller *Controller) createRequest(ctx context.Context, clientID string) error <span class="cov5" title="3">{
-        body := common.RequestBody{ID: clientID, Status: common.CREATED}
-        bytes, err := json.Marshal(body)
+func (controller *Controller) createRequest(clientID string) error <span class="cov5" title="3">{
+        request := common.RequestBody{ID: clientID, Status: common.CREATED}
+        _, err := controller.DataProvider.Set(request)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
-        <span class="cov5" title="3">err = controller.RedisClient.Set(ctx, clientID, string(bytes), 0).Err()
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-
-        <span class="cov5" title="3">err = controller.RedisClient.LPush(ctx, common.REDIS_QUEUE_LIST_KEY, string(bytes)).Err()
+        <span class="cov5" title="3">err = controller.DataProvider.ListPush(request.ID)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
@@ -245,7 +200,6 @@ func (controller *Controller) createRequest(ctx context.Context, clientID string
 
 import (
         "context"
-        "encoding/json"
         "errors"
         "log"
         "net/http"
@@ -253,15 +207,17 @@ import (
         "time"
 
         "github.com/st-matskevich/go-matchmaker/common"
-        "github.com/st-matskevich/go-matchmaker/common/interfaces"
-        "github.com/st-matskevich/go-matchmaker/maker/processor/interactor"
+        "github.com/st-matskevich/go-matchmaker/common/data"
+        "github.com/st-matskevich/go-matchmaker/common/web"
+        "github.com/st-matskevich/go-matchmaker/maker/interactor"
 )
 
 type Processor struct {
-        RedisClient  interfaces.RedisClient
+        DataProvider data.DataProvider
         DockerClient interactor.ContainerInteractor
-        HttpClient   interfaces.HTTPClient
-        creatorMutex sync.Mutex
+        HttpClient   web.HTTPClient
+
+        MaxJobs int
 
         ImageControlPort string
 
@@ -269,99 +225,105 @@ type Processor struct {
 
         ReservationRetries  int
         ReservationCooldown int
+
+        creatorMutex sync.Mutex
 }
 
-func (processor *Processor) fillRequestWithContainerInfo(request *common.RequestBody, info *interactor.ContainerInfo) <span class="cov5" title="3">{
+func (processor *Processor) fillRequestWithContainerInfo(request *common.RequestBody, info *interactor.ContainerInfo) <span class="cov7" title="3">{
         request.Container = info.Address
         request.ServerPort = info.ExposedPort
 }</span>
 
-func (processor *Processor) writeRequest(ctx context.Context, req *common.RequestBody) error <span class="cov10" title="10">{
-        bytes, err := json.Marshal(req)
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
+func (processor *Processor) Process() error <span class="cov0" title="0">{
+        log.Printf("Starting processing messages in %v jobs", processor.MaxJobs)
 
-        <span class="cov10" title="10">err = processor.RedisClient.Set(ctx, req.ID, string(bytes), 0).Err()
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
+        waitChan := make(chan struct{}, processor.MaxJobs)
+        for </span><span class="cov0" title="0">{
+                waitChan &lt;- struct{}{}
+                go func() </span><span class="cov0" title="0">{
+                        val, err := processor.DataProvider.ListPop()
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Printf("Redis brpop error: %v", err)
+                        }</span>
 
-        <span class="cov10" title="10">return nil</span>
+                        <span class="cov0" title="0">err = processor.processMessage(val)
+                        if err != nil </span><span class="cov0" title="0">{
+                                log.Printf("Failed to process request (%v): %v", val, err)
+                        }</span>
+
+                        <span class="cov0" title="0">&lt;-waitChan</span>
+                }()
+        }
 }
 
-func (processor *Processor) ProcessMessage(message string) (rerr error) <span class="cov7" title="5">{
-        var request common.RequestBody
+func (processor *Processor) processMessage(ID string) (rerr error) <span class="cov10" title="5">{
         ctx := context.Background()
-        err := json.Unmarshal([]byte(message), &amp;request)
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-
-        <span class="cov7" title="5">defer func() </span><span class="cov7" title="5">{
+        defer func() </span><span class="cov10" title="5">{
                 perr := recover()
-                if perr != nil || rerr != nil </span><span class="cov3" title="2">{
+                if perr != nil || rerr != nil </span><span class="cov4" title="2">{
                         if rerr == nil </span><span class="cov1" title="1">{
                                 rerr = common.HandlePanic(perr)
                         }</span>
-                        <span class="cov3" title="2">request.Status = common.FAILED
-                        processor.writeRequest(ctx, &amp;request)</span>
+                        <span class="cov4" title="2">locker := common.RequestBody{ID: ID, Status: common.FAILED}
+                        processor.DataProvider.Set(locker)</span>
                 }
         }()
 
-        <span class="cov7" title="5">log.Printf("Got request: %v", request)
-
-        request.Status = common.IN_PROGRESS
-        err = processor.writeRequest(ctx, &amp;request)
+        <span class="cov10" title="5">locker := common.RequestBody{ID: ID, Status: common.IN_PROGRESS}
+        request, err := processor.DataProvider.Set(locker)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
-        <span class="cov7" title="5">log.Printf("Set request %v status to IN_PROGRESS", request.ID)
+        <span class="cov10" title="5">if request == nil </span><span class="cov0" title="0">{
+                return errors.New("cannot get request")
+        }</span>
 
-        for </span><span class="cov7" title="5">{
+        <span class="cov10" title="5">log.Printf("Starting processing request %v", request.ID)
+
+        for </span><span class="cov10" title="5">{
                 containerInfo, err := processor.findRunningContainer(ctx, request.ID)
                 if err != nil </span><span class="cov1" title="1">{
                         return err
                 }</span>
 
-                <span class="cov5" title="3">if containerInfo.ExposedPort != "" </span><span class="cov1" title="1">{
-                        processor.fillRequestWithContainerInfo(&amp;request, &amp;containerInfo)
+                <span class="cov7" title="3">if containerInfo.ExposedPort != "" </span><span class="cov1" title="1">{
+                        processor.fillRequestWithContainerInfo(request, &amp;containerInfo)
                         break</span>
                 }
 
-                <span class="cov3" title="2">if processor.creatorMutex.TryLock() </span><span class="cov3" title="2">{
+                <span class="cov4" title="2">if processor.creatorMutex.TryLock() </span><span class="cov4" title="2">{
                         defer processor.creatorMutex.Unlock()
                         containerInfo, err = processor.createNewContainer(ctx, request.ID)
                         if err != nil </span><span class="cov0" title="0">{
                                 return err
                         }</span>
 
-                        <span class="cov3" title="2">if containerInfo.ExposedPort == "" </span><span class="cov0" title="0">{
+                        <span class="cov4" title="2">if containerInfo.ExposedPort == "" </span><span class="cov0" title="0">{
                                 return errors.New("StartNewContainer didn't return port")
                         }</span>
 
-                        <span class="cov3" title="2">processor.fillRequestWithContainerInfo(&amp;request, &amp;containerInfo)
+                        <span class="cov4" title="2">processor.fillRequestWithContainerInfo(request, &amp;containerInfo)
                         break</span>
                 }
 
                 <span class="cov0" title="0">time.Sleep(time.Duration(processor.LookupCooldown) * time.Millisecond)</span>
         }
 
-        <span class="cov5" title="3">log.Printf("Finished request: %v", request.ID)
+        <span class="cov7" title="3">log.Printf("Finished request: %v", request.ID)
 
         request.Status = common.DONE
-        err = processor.writeRequest(ctx, &amp;request)
+        _, err = processor.DataProvider.Set(*request)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
-        <span class="cov5" title="3">log.Printf("Set request %v status to DONE", request.ID)
+        <span class="cov7" title="3">log.Printf("Set request %v status to DONE", request.ID)
 
         return nil</span>
 }
 
-func (processor *Processor) findRunningContainer(ctx context.Context, requestID string) (interactor.ContainerInfo, error) <span class="cov7" title="5">{
+func (processor *Processor) findRunningContainer(ctx context.Context, requestID string) (interactor.ContainerInfo, error) <span class="cov10" title="5">{
         log.Printf("Looking for available containers")
 
         containers, err := processor.DockerClient.ListContainers()
@@ -369,7 +331,7 @@ func (processor *Processor) findRunningContainer(ctx context.Context, requestID 
                 return interactor.ContainerInfo{}, err
         }</span>
 
-        <span class="cov5" title="3">for _, containerID := range containers </span><span class="cov1" title="1">{
+        <span class="cov7" title="3">for _, containerID := range containers </span><span class="cov1" title="1">{
                 containerInfo, err := processor.DockerClient.InspectContainer(containerID)
                 if err != nil </span><span class="cov0" title="0">{
                         log.Printf("Failed InspectContainer on container %v: %v", containerID, err)
@@ -389,48 +351,48 @@ func (processor *Processor) findRunningContainer(ctx context.Context, requestID 
                 }</span>
         }
 
-        <span class="cov3" title="2">log.Printf("No available containers found")
+        <span class="cov4" title="2">log.Printf("No available containers found")
 
         return interactor.ContainerInfo{}, nil</span>
 }
 
-func (processor *Processor) createNewContainer(ctx context.Context, requestID string) (interactor.ContainerInfo, error) <span class="cov3" title="2">{
+func (processor *Processor) createNewContainer(ctx context.Context, requestID string) (interactor.ContainerInfo, error) <span class="cov4" title="2">{
         id, err := processor.DockerClient.CreateContainer()
         if err != nil </span><span class="cov0" title="0">{
                 return interactor.ContainerInfo{}, err
         }</span>
 
-        <span class="cov3" title="2">containerInfo, err := processor.DockerClient.InspectContainer(id)
+        <span class="cov4" title="2">containerInfo, err := processor.DockerClient.InspectContainer(id)
         if err != nil </span><span class="cov0" title="0">{
                 return interactor.ContainerInfo{}, err
         }</span>
 
-        <span class="cov3" title="2">reserved, err := processor.reserveContainer(containerInfo.Address, requestID, true)
+        <span class="cov4" title="2">reserved, err := processor.reserveContainer(containerInfo.Address, requestID, true)
         if err != nil </span><span class="cov0" title="0">{
                 return interactor.ContainerInfo{}, err
         }</span>
 
-        <span class="cov3" title="2">if !reserved </span><span class="cov0" title="0">{
+        <span class="cov4" title="2">if !reserved </span><span class="cov0" title="0">{
                 return interactor.ContainerInfo{}, errors.New("container failed to reserve a slot")
         }</span>
 
-        <span class="cov3" title="2">return containerInfo, nil</span>
+        <span class="cov4" title="2">return containerInfo, nil</span>
 }
 
-func (processor *Processor) reserveContainer(hostname string, requestID string, retry bool) (bool, error) <span class="cov5" title="3">{
+func (processor *Processor) reserveContainer(hostname string, requestID string, retry bool) (bool, error) <span class="cov7" title="3">{
         containerURL := "http://" + hostname + ":" + processor.ImageControlPort
         containerURL += "/reservation/" + requestID
 
         var err error
         retriesCounter := 0
-        for </span><span class="cov5" title="3">{
+        for </span><span class="cov7" title="3">{
                 req, err := http.NewRequest("POST", containerURL, nil)
                 if err != nil </span><span class="cov0" title="0">{
                         return false, err
                 }</span>
 
-                <span class="cov5" title="3">resp, err := processor.HttpClient.Do(req)
-                if err == nil </span><span class="cov5" title="3">{
+                <span class="cov7" title="3">resp, err := processor.HttpClient.Do(req)
+                if err == nil </span><span class="cov7" title="3">{
                         return resp.StatusCode == 200, nil
                 }</span>
 
